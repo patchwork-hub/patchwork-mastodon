@@ -116,7 +116,7 @@ jobs:
 
   deploy-compose:
     name: Update compose file image tags and deploy to OVH
-    runs-on: democracybookclub-m-runner
+    runs-on: ubuntu-latest
     needs: [build-web, build-streaming]
     steps:
       - name: Checkout code
@@ -138,20 +138,29 @@ jobs:
 
       # Credentials (.env.production, firebase/firebase.json) live in
       # /home/ubuntu/deployment/credential/ and are placed manually; CI never writes them.
-      - name: Copy compose file to persistent deployment directory
-        run: |
-          mkdir -p /home/ubuntu/deployment/mastodon
-          cp -f ${{ env.COMPOSE_SOURCE_FILE }} /home/ubuntu/deployment/mastodon/docker-compose.yml
-
-      - name: Login to OVH Harbor
-        uses: docker/login-action@v3
+      - name: Copy compose file to OVH server
+        uses: appleboy/scp-action@v0.1.7
         with:
-          registry: ${{ env.HARBOR_REGISTRY }}
-          username: ${{ env.HARBOR_USERNAME }}
-          password: ${{ secrets.DEMOCRACYBOOKCLUB_HARBOR_PASSWORD }}
+          host: ${{ vars.DEMOCRACYBOOKCLUB_SERVER_IP }}
+          username: ubuntu
+          key: ${{ secrets.OVH_SSH_PRIVATE_KEY }}
+          source: ${{ env.COMPOSE_SOURCE_FILE }}
+          target: /home/ubuntu/deployment/mastodon/
+          strip_components: 0
+          overwrite: true
 
-      - name: Deploy with docker compose from persistent directory
-        working-directory: /home/ubuntu/deployment/mastodon
-        run: |
-          docker compose pull
-          docker compose up -d
+      - name: Deploy on OVH server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ vars.DEMOCRACYBOOKCLUB_SERVER_IP }}
+          username: ubuntu
+          key: ${{ secrets.OVH_SSH_PRIVATE_KEY }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd /home/ubuntu/deployment/mastodon
+            mv -f ${{ env.COMPOSE_SOURCE_FILE }} docker-compose.yml
+            echo "${{ secrets.DEMOCRACYBOOKCLUB_HARBOR_PASSWORD }}" | docker login "${{ env.HARBOR_REGISTRY }}" -u '${{ env.HARBOR_USERNAME }}' --password-stdin
+            docker compose -f docker-compose.yml pull
+            docker compose -f docker-compose.yml up -d
+            docker compose -f docker-compose.yml ps
