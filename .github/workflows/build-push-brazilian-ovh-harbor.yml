@@ -8,7 +8,7 @@ on:
 env:
   HARBOR_REGISTRY: jo20b4yo.c1.bhs5.container-registry.ovh.net
   HARBOR_PROJECT: xemele
-  HARBOR_USERNAME: robot$xemele
+  HARBOR_USERNAME: robot$xemele+xemele
   COMPOSE_FILE: docker-compose.xemele.ovh.yml
   WEB_IMAGE_TAG: web-${{ github.sha }}
   STREAMING_IMAGE_TAG: streaming-${{ github.sha }}
@@ -110,7 +110,7 @@ jobs:
 
   deploy-compose:
     name: Update compose file image tags and deploy to OVH
-    runs-on: xemele-m-runner
+    runs-on: ubuntu-latest
     needs: [build-web, build-streaming]
     steps:
       - name: Checkout code
@@ -132,20 +132,28 @@ jobs:
 
       # Credentials (.env.production, firebase/firebase.json) live in
       # /home/ubuntu/deployment/credential/ and are placed manually; CI never writes them.
-      - name: Copy compose file to persistent deployment directory
-        run: |
-          mkdir -p /home/ubuntu/deployment/mastodon
-          cp -f ${{ env.COMPOSE_FILE }} /home/ubuntu/deployment/mastodon/
-
-      - name: Login to OVH Harbor
-        uses: docker/login-action@v3
+      - name: Copy compose file to OVH server
+        uses: appleboy/scp-action@v0.1.7
         with:
-          registry: ${{ env.HARBOR_REGISTRY }}
-          username: ${{ env.HARBOR_USERNAME }}
-          password: ${{ secrets.XEMELE_HARBOR_PASSWORD }}
+          host: ${{ vars.XEMELE_SERVER_IP }}
+          username: ubuntu
+          key: ${{ secrets.OVH_SSH_PRIVATE_KEY }}
+          source: ${{ env.COMPOSE_FILE }}
+          target: /home/ubuntu/deployment/mastodon/
+          strip_components: 0
+          overwrite: true
 
-      - name: Deploy with docker compose from persistent directory
-        working-directory: /home/ubuntu/deployment/mastodon
-        run: |
-          docker compose -f ${{ env.COMPOSE_FILE }} pull
-          docker compose -f ${{ env.COMPOSE_FILE }} up -d
+      - name: Deploy on OVH server
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ vars.XEMELE_SERVER_IP }}
+          username: ubuntu
+          key: ${{ secrets.OVH_SSH_PRIVATE_KEY }}
+          script_stop: true
+          script: |
+            set -euo pipefail
+            cd /home/ubuntu/deployment/mastodon
+            echo "${{ secrets.XEMELE_HARBOR_PASSWORD }}" | docker login "${{ env.HARBOR_REGISTRY }}" -u '${{ env.HARBOR_USERNAME }}' --password-stdin
+            docker compose -f ${{ env.COMPOSE_FILE }} pull
+            docker compose -f ${{ env.COMPOSE_FILE }} up -d
+            docker compose -f ${{ env.COMPOSE_FILE }} ps
