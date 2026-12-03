@@ -19,15 +19,15 @@ services:
     # TAGS ARE UPDATED BY CI — do not edit manually
     image: jo20b4yo.c1.bhs5.container-registry.ovh.net/xemele/web:web-latest
     restart: unless-stopped
-    # Matches AWS ECS task definition: 1024 CPU units / 2048 MB memory
+    # Raised 2026-12-03: 1G limit OOM-killed Puma workers (WEB_CONCURRENCY=8). Now 2 CPU / 4G, WEB_CONCURRENCY=4.
     deploy:
       resources:
         limits:
-          cpus: "0.5"
-          memory: 1G
+          cpus: "2"
+          memory: 4G
         reservations:
-          cpus: "0.5"
-          memory: 1G
+          cpus: "2"
+          memory: 4G
     env_file:
       - /home/ubuntu/deployment/credential/.env.production
     command: >
@@ -98,16 +98,16 @@ services:
     # TAGS ARE UPDATED BY CI — do not edit manually
     image: jo20b4yo.c1.bhs5.container-registry.ovh.net/xemele/web:web-latest
     restart: unless-stopped
-    # Matches AWS ECS task definition: 512 CPU units / 1024 MB memory, 1 replica.
+    # Raised 2026-12-03: 2 replicas, each 0.5 CPU / 2G (was 1 replica, 1G).
     deploy:
-      replicas: 1
+      replicas: 2
       resources:
         limits:
           cpus: "0.5"
-          memory: 1G
+          memory: 2G
         reservations:
           cpus: "0.5"
-          memory: 1G
+          memory: 2G
     env_file:
       - /home/ubuntu/deployment/credential/.env.production
     command: >
