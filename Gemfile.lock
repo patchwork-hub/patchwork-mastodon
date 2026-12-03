@@ -9,7 +9,7 @@ GIT
 
 GIT
   remote: https://github.com/patchwork-hub/newsmast_mastodon
-  revision: 0f0e21753cbfa7c782acf45c9ff2e6ff21edde13
+  revision: e77bf259b8081f9c14dea978bafd4faff20b3984
   branch: mastodon-4.7.6-ownership-fix
   specs:
     newsmast_mastodon (4.7.6.0)
@@ -305,7 +305,7 @@ GEM
       rake (~> 13.3)
     googleapis-common-protos-types (1.23.0)
       google-protobuf (~> 4.26)
-    googleauth (1.17.8)
+    googleauth (1.17.9)
       faraday (>= 1.0, < 3.a)
       google-cloud-env (~> 2.2)
       google-logging-utils (~> 0.1)
