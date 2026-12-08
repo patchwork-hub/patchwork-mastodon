@@ -9,7 +9,7 @@ GIT
 
 GIT
   remote: https://github.com/patchwork-hub/newsmast_mastodon
-  revision: ee743aca978a5f24cff1b6a8d90ab712e9ad3489
+  revision: f314af0c1833e613bce1ef6e33e594e91fbe415c
   branch: mastodon-4.7.6-camfed-cognito
   specs:
     newsmast_mastodon (4.7.6.0)
@@ -874,7 +874,7 @@ GEM
       concurrent-ruby (~> 1.0, >= 1.0.5)
       sidekiq (>= 7.0.0, < 9.0.0)
       thor (>= 1.0, < 3.0)
-    signet (0.22.3)
+    signet (0.22.4)
       addressable (~> 2.8)
       faraday (>= 0.17.5, < 3.a)
       jwt (>= 2.2.2, < 4.0)
