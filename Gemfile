@@ -233,3 +233,5 @@ gem 'hcaptcha', '~> 7.1'
 gem 'mail', '~> 2.8'
 
 gem 'base58', '~> 0.2.3'
+
+gem "newsmast_mastodon", path: "/Users/sayamac/workplace/development/newsmast_mastodon"
