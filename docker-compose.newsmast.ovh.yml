@@ -19,14 +19,14 @@ services:
     # TAGS ARE UPDATED BY CI — do not edit manually
     image: 44eda7q3.gra7.container-registry.ovh.net/newsmast-social/web:web-latest
     restart: unless-stopped
-    # Matches AWS ECS task definition: 2048 CPU units / 4096 MB memory
+    # Resource size set 2026-12-17 (user request): limits = reservations = 1.0 CPU / 4G
     deploy:
       resources:
         limits:
-          cpus: "2.0"
+          cpus: "1.0"
           memory: 4G
         reservations:
-          cpus: "2.0"
+          cpus: "1.0"
           memory: 4G
     env_file:
       - /home/ubuntu/deployment/credential/.env.production
@@ -68,7 +68,7 @@ services:
     # TAGS ARE UPDATED BY CI — do not edit manually
     image: 44eda7q3.gra7.container-registry.ovh.net/newsmast-social/streaming:streaming-latest
     restart: unless-stopped
-    # Matches AWS ECS task definition: 256 CPU units / 512 MB memory
+    # Resource size set 2026-12-17 (user request): limits = reservations = 0.25 CPU / 512M
     deploy:
       resources:
         limits:
@@ -98,16 +98,16 @@ services:
     # TAGS ARE UPDATED BY CI — do not edit manually
     image: 44eda7q3.gra7.container-registry.ovh.net/newsmast-social/web:web-latest
     restart: unless-stopped
-    # Matches AWS ECS task definition: 2048 CPU units / 4096 MB memory, 1 replica.
+    # Resource size set 2026-12-17 (user request): limits = reservations = 0.5 CPU / 2G, 2 replicas
     deploy:
-      replicas: 1
+      replicas: 2
       resources:
         limits:
-          cpus: "2.0"
-          memory: 4G
+          cpus: "0.5"
+          memory: 2G
         reservations:
-          cpus: "2.0"
-          memory: 4G
+          cpus: "0.5"
+          memory: 2G
     env_file:
       - /home/ubuntu/deployment/credential/.env.production
     command: >
