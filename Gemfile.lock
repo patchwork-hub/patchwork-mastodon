@@ -9,7 +9,7 @@ GIT
 
 GIT
   remote: https://github.com/patchwork-hub/newsmast_mastodon
-  revision: 8d802803a0dde7242dc9da1564bf437d61492a9d
+  revision: 94446eb7a1790ff4f47d245a4c5e927612ac7b5e
   branch: mastodon-4.7.7
   specs:
     newsmast_mastodon (4.7.7.0)
@@ -262,6 +262,7 @@ GEM
     fastimage (2.4.1)
     ffi (1.17.4)
     ffi (1.17.4-arm64-darwin)
+    ffi (1.17.4-x86_64-darwin)
     ffi (1.17.4-x86_64-linux-gnu)
     ffi-compiler (1.4.2)
       ffi (>= 1.15.5)
@@ -303,12 +304,15 @@ GEM
     google-protobuf (4.35.1-arm64-darwin)
       bigdecimal
       rake (~> 13.3)
+    google-protobuf (4.35.1-x86_64-darwin)
+      bigdecimal
+      rake (~> 13.3)
     google-protobuf (4.35.1-x86_64-linux-gnu)
       bigdecimal
       rake (~> 13.3)
     googleapis-common-protos-types (1.23.0)
       google-protobuf (~> 4.26)
-    googleauth (1.17.10)
+    googleauth (1.18.0)
       faraday (>= 1.0, < 3.a)
       google-cloud-env (~> 2.2)
       google-logging-utils (~> 0.1)
@@ -509,6 +513,8 @@ GEM
     nio4r (2.7.5)
     nokogiri (1.19.7-arm64-darwin)
       racc (~> 1.4)
+    nokogiri (1.19.7-x86_64-darwin)
+      racc (~> 1.4)
     nokogiri (1.19.7-x86_64-linux-gnu)
       racc (~> 1.4)
     omniauth (2.4.2)
@@ -635,6 +641,7 @@ GEM
       tty-color (~> 0.5)
     pg (1.6.3)
     pg (1.6.3-arm64-darwin)
+    pg (1.6.3-x86_64-darwin)
     pg (1.6.3-x86_64-linux)
     pghero (4.1.0)
       activerecord (>= 7.2)
@@ -876,7 +883,7 @@ GEM
       concurrent-ruby (~> 1.0, >= 1.0.5)
       sidekiq (>= 7.0.0, < 9.0.0)
       thor (>= 1.0, < 3.0)
-    signet (0.22.4)
+    signet (0.22.6)
       addressable (~> 2.8)
       faraday (>= 0.17.5, < 3.a)
       jwt (>= 2.2.2, < 4.0)
@@ -979,6 +986,7 @@ GEM
 
 PLATFORMS
   arm64-darwin-25
+  x86_64-darwin-24
   x86_64-linux
 
 DEPENDENCIES
