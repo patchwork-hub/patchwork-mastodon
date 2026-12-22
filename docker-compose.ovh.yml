@@ -25,10 +25,10 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "1.5"
+          cpus: '1.5'
           memory: 4G
         reservations:
-          cpus: "1.5"
+          cpus: '1.5'
           memory: 4G
     env_file:
       - /home/ubuntu/deployment/credential/.env.production
@@ -36,11 +36,11 @@ services:
       bash -c "bundle exec rails db:migrate &&
                bundle exec rails s -p 3000"
     ports:
-      - "127.0.0.1:3000:3000"
+      - '127.0.0.1:3000:3000'
     networks:
       - external_network
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/health"]
+      test: ['CMD', 'wget', '-q', '--spider', 'http://localhost:3000/health']
       interval: 15s
       timeout: 5s
       retries: 3
@@ -74,22 +74,29 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "0.25"
+          cpus: '0.25'
           memory: 512M
         reservations:
-          cpus: "0.25"
+          cpus: '0.25'
           memory: 512M
     env_file:
       - /home/ubuntu/deployment/credential/.env.production
     environment:
       - DB_SSLMODE=no-verify
-    command: ["node", "./streaming/index.js"]
+    command: ['node', './streaming/index.js']
     ports:
-      - "127.0.0.1:4000:4000"
+      - '127.0.0.1:4000:4000'
     networks:
       - external_network
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:4000/api/v1/streaming/health"]
+      test:
+        [
+          'CMD',
+          'wget',
+          '-q',
+          '--spider',
+          'http://localhost:4000/api/v1/streaming/health',
+        ]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -106,10 +113,10 @@ services:
       replicas: 2
       resources:
         limits:
-          cpus: "1.0"
+          cpus: '1.0'
           memory: 2G
         reservations:
-          cpus: "1.0"
+          cpus: '1.0'
           memory: 2G
     env_file:
       - /home/ubuntu/deployment/credential/.env.production
