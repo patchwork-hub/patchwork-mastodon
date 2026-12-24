@@ -9,7 +9,7 @@ GIT
 
 GIT
   remote: https://github.com/patchwork-hub/newsmast_mastodon
-  revision: 7e0c30ea797a28c68fa8d9b1422c07b270495b26
+  revision: 2523e32efa93badae79b0671c1a64c560afb0878
   branch: fix/email-noti-dm-message
   specs:
     newsmast_mastodon (4.7.7.0)
