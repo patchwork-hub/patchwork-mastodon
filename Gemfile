@@ -234,4 +234,4 @@ gem 'mail', '~> 2.8'
 
 gem 'base58', '~> 0.2.3'
 
-gem 'newsmast_mastodon', git: 'https://github.com/patchwork-hub/newsmast_mastodon', branch: 'fix/dm-message'
+gem 'newsmast_mastodon', git: 'https://github.com/patchwork-hub/newsmast_mastodon', branch: 'fix/email-noti-dm-message'

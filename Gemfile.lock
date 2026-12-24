@@ -9,8 +9,8 @@ GIT
 
 GIT
   remote: https://github.com/patchwork-hub/newsmast_mastodon
-  revision: 0160eb174096e0dd51b407f983ccafc9d1e09e76
-  branch: fix/dm-message
+  revision: 7e0c30ea797a28c68fa8d9b1422c07b270495b26
+  branch: fix/email-noti-dm-message
   specs:
     newsmast_mastodon (4.7.7.0)
       faraday (~> 2.14.0)
