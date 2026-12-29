@@ -9,7 +9,7 @@ on:
 # Store the loopspider robot account's secret in the LOOPSPIDER_HARBOR_PASSWORD
 # ORGANIZATION secret; its repository access must include this repo. Never commit it.
 env:
-  HARBOR_REGISTRY: 44eda7q3.gra7.container-registry.ovh.net
+  HARBOR_REGISTRY: d3r5hv0f.eu-west-par.container-registry.ovh.net
   HARBOR_PROJECT: loopsider
   HARBOR_USERNAME: robot$loopsider+loopsider
   COMPOSE_SOURCE_FILE: docker-compose.ovh.yml
