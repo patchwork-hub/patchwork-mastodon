@@ -237,7 +237,7 @@ class Request
 
   def set_common_headers!
     @headers['User-Agent']      = Mastodon::Version.user_agent
-    @headers['Host']            = @url.host
+    @headers['Host']            = [@url.host, @url.port].compact.join(':')
     @headers['Date']            = Time.now.utc.httpdate
     @headers['Accept-Encoding'] = 'gzip' if @verb != :head
   end

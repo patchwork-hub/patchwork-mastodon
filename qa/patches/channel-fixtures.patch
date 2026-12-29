@@ -1,0 +1,90 @@
+diff --git a/spec/requests/channel_default_visibility_spec.rb b/spec/requests/channel_default_visibility_spec.rb
+index 8735748..868fa7b 100644
+--- a/spec/requests/channel_default_visibility_spec.rb
++++ b/spec/requests/channel_default_visibility_spec.rb
+@@ -80,4 +80,12 @@ RSpec.describe "Default visibility of a channel", type: :request do
+     require_host!
+     account = Fabricate(:user).tap { |user| user.update_columns(approved: true) }.account
++    # Exercise the no-dashboard path even on forks that ship these tables.
++    # PostgreSQL rolls back this DDL with the example.
++    connection = ActiveRecord::Base.connection
++    if connection.data_source_exists?("patchwork_communities_admins")
++      raise "Transactional test required" unless connection.transaction_open?
++      connection.execute("ALTER TABLE patchwork_communities_admins RENAME TO qa_hidden_channel_admins")
++      NewsmastMastodon::CommunityAdmin.reset_column_information
++    end
+     expect(ActiveRecord::Base.connection.data_source_exists?("patchwork_communities_admins")).to be(false)
+
+diff --git a/spec/requests/channel_login_spec.rb b/spec/requests/channel_login_spec.rb
+index ce68918..83a2d29 100644
+--- a/spec/requests/channel_login_spec.rb
++++ b/spec/requests/channel_login_spec.rb
+@@ -11,5 +11,5 @@ RSpec.describe "Channel sign-in", type: :request do
+   let(:client) { Fabricate(:application, scopes: "read write", redirect_uri: "urn:ietf:wg:oauth:2.0:oob") }
+   let(:local_domain) { "channel.org" }
+-  let(:channel) { NewsmastMastodon::Community.create!(name: "Gardening", visibility: :public_access) }
++  let(:channel) { NewsmastMastodon::Community.create!(name: "Gardening", slug: "gardening", visibility: :public_access) }
+
+   before do
+@@ -29,6 +29,7 @@ RSpec.describe "Channel sign-in", type: :request do
+   def create_channel_tables
+     connection = ActiveRecord::Base.connection
+-    connection.create_table(:patchwork_communities) do |t|
++    connection.create_table(:patchwork_communities, if_not_exists: true) do |t|
+       t.string :name, null: false
++      t.string :slug, null: false
+       t.integer :visibility
+       t.string :channel_type, default: "channel", null: false
+@@ -43,5 +44,5 @@ RSpec.describe "Channel sign-in", type: :request do
+       t.timestamps
+     end
+-    connection.create_table(:patchwork_communities_admins) do |t|
++    connection.create_table(:patchwork_communities_admins, if_not_exists: true) do |t|
+       t.bigint :patchwork_community_id
+       t.bigint :account_id
+@@ -178,5 +179,6 @@ RSpec.describe "Channel sign-in", type: :request do
+
+     it "gives an account a token when one of its channels is active" do
+-      make_channel_account(account_status: :deleted)
++      previous = NewsmastMastodon::Community.create!(name: "Cooking", slug: "cooking", visibility: :public_access)
++      make_channel_account(community: previous, account_status: :deleted)
+       make_channel_account
+       sign_in(is_web_login: true)
+diff --git a/spec/support/shared_contexts/channel_tables.rb b/spec/support/shared_contexts/channel_tables.rb
+index bb90acf..1a8661d 100644
+--- a/spec/support/shared_contexts/channel_tables.rb
++++ b/spec/support/shared_contexts/channel_tables.rb
+@@ -10,5 +10,5 @@ RSpec.shared_context "with the channel tables" do
+     require_host!
+     connection = ActiveRecord::Base.connection
+-    connection.create_table(:patchwork_communities) do |t|
++    connection.create_table(:patchwork_communities, if_not_exists: true) do |t|
+       t.string :name, null: false
+       t.string :slug, null: false
+@@ -26,5 +26,5 @@ RSpec.shared_context "with the channel tables" do
+       t.timestamps
+     end
+-    connection.create_table(:patchwork_communities_admins) do |t|
++    connection.create_table(:patchwork_communities_admins, if_not_exists: true) do |t|
+       t.bigint :patchwork_community_id
+       t.bigint :account_id
+@@ -38,5 +38,5 @@ RSpec.shared_context "with the channel tables" do
+       t.timestamps
+     end
+-    connection.create_table(:patchwork_content_types) do |t|
++    connection.create_table(:patchwork_content_types, if_not_exists: true) do |t|
+       t.string :channel_type, null: false
+       t.string :custom_condition
+@@ -44,10 +44,10 @@ RSpec.shared_context "with the channel tables" do
+       t.timestamps
+     end
+-    connection.create_table(:patchwork_community_post_types) do |t|
++    connection.create_table(:patchwork_community_post_types, if_not_exists: true) do |t|
+       t.bigint :patchwork_community_id, null: false
+       t.boolean :posts, :reposts, :replies, default: false, null: false
+       t.timestamps
+     end
+-    connection.create_table(:patchwork_communities_filter_keywords) do |t|
++    connection.create_table(:patchwork_communities_filter_keywords, if_not_exists: true) do |t|
+       t.bigint :patchwork_community_id
+       t.string :keyword, null: false
