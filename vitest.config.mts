@@ -47,6 +47,7 @@ const legacyTests: TestProjectInlineConfiguration = {
       'log/**',
       'public/**',
       'tmp/**',
+      'qa/**',
     ],
     globals: true,
     setupFiles: ['fake-indexeddb/auto'],
@@ -58,6 +59,8 @@ export default defineConfig(async (context) => {
 
   return {
     ...baseConfig,
+    // Browser tests use Vitest's own server, outside the Rails development proxy.
+    server: { ...baseConfig.server, ws: {} },
     test: {
       projects: [legacyTests, storybookTests],
     },

@@ -1,0 +1,104 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+umask 077
+mkdir -p qa/.local
+export YARN_IGNORE_PATH=1 COREPACK_ENABLE_PROJECT_SPEC=1 BUNDLE_FROZEN=true
+if [ -s "$HOME/.nvm/nvm.sh" ]; then
+ set +u
+ . "$HOME/.nvm/nvm.sh" --no-use
+ nvm use --silent
+ set -u
+fi
+run=qa/scripts/run
+action=${1:-help}
+shift || true
+case "$action" in
+ extended) exec python3 qa/scripts/extended.py "$@";;
+ setup)
+  bundle check || bundle install
+  corepack yarn install --immutable
+  node_modules/.bin/playwright install chromium firefox webkit
+  "$run" infra
+  "$run" es
+  for site in 0 1 4; do "$run" prepare "$site"; done
+  "$run" tokens
+  # Build only after checking the generated overrides match the working tree.
+  for sub in app/javascript/mastodon app/chewy app/views; do
+   diff -qr "qa/.local/site0/$sub" "$sub" | grep '^Files ' && { echo "Review the generated gem file differences above before building."; exit 1; }
+  done
+  corepack yarn build:production
+  ;;
+ start)
+  "$run" infra
+  "$run" es
+  for site in 0 1; do "$run" serve "$site"; done
+  "$run" health
+  ;;
+ test-e2e|smoke|record|api)
+  "$run" serve 4
+  export QA_RUN="${QA_RUN:-$action-$(date +%Y%m%d-%H%M%S)}"
+  [[ $QA_RUN =~ ^[a-zA-Z0-9_-]+$ ]] || exit 2
+  echo "Evidence folder: qa/.local/$QA_RUN"
+  case "$action" in
+   api)
+    mkdir -p "qa/.local/$QA_RUN"
+    for group in flows gem social; do
+     python3 -u qa/scripts/api.py "$group" | tee "qa/.local/$QA_RUN/$group.log"
+    done
+    exit;;
+   smoke) set -- -g @smoke "$@";;
+   record) export QA_RECORD=1; set -- --project chromium -g @newsmast "$@";;
+  esac
+  node_modules/.bin/playwright test -c qa/playwright "$@"
+  ;;
+ features) ruby qa/scripts/features.rb "$("$run" gemdir)" "${QA_RESULTS:-qa/.local}"; python3 qa/scripts/dashboard.py;;
+ owners) node qa/scripts/owner.cjs;;
+ federation) python3 qa/scripts/api.py fed; "$run" runner 1 "$PWD/qa/scripts/pagination.rb";;
+ migrations)
+  failed=0
+  for mode in prepare upgrade split; do "$run" migration "$mode" || failed=1; done
+  exit "$failed";;
+ js) corepack yarn test:js run --maxWorkers=1 "$@";;
+ story) corepack yarn test:storybook run --browser.fileParallelism=false --maxWorkers=1 "$@";;
+ types) corepack yarn typecheck;;
+ lint) corepack yarn eslint --ignore-pattern 'qa/**' app/javascript config/vite && corepack yarn stylelint 'app/**/*.{css,scss}';;
+ ruby-lint) bundle exec rubocop --no-parallel app/chewy/{statuses_index,public_statuses_index}.rb app/lib/request.rb spec/lib/request_spec.rb;;
+ gem-host|gem-schema-control) "$run" "$action" --exclude-pattern 'spec/{script,browser}/**/*_spec.rb' "$@";;
+ latest)
+  latest=$(python3 -c 'import pathlib;print(max(pathlib.Path("qa/.local").glob("*/html/index.html"),key=lambda f:f.stat().st_mtime).parent)')
+  exec qa/scripts/qa report "$latest";;
+ report) node_modules/.bin/playwright show-report "${1:?Pass the path to the html directory}" --host 127.0.0.1;;
+ all)
+  # Run serially. Keep results from each suite even if a previous suite fails.
+  run_dir="$PWD/qa/scripts"
+  out="qa/.local/run-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$out"
+  touch "$out/begin"
+  echo "Step,Exit" > "$out/results.csv"
+  failed=0
+  "$run" infra
+  "$run" es
+  "$run" stop 0 1 4
+  for step in host search system migrations gem gem-pg gem-host gem-browser gem-js features js story types lint ruby-lint test-e2e api start owners federation; do
+   echo "Running $step"
+   if [ "$step" = start ]; then "$run" stop 4; fi
+   code=0
+   if [ "$step" = features ]; then
+    # Avoid importing evidence from a prior cycle when a runner could not boot.
+    for file in gem-host.json gem-pg.json gem-browser.json gem.json gem-vitest.json gem-node.tap; do
+     if [ -s "qa/.local/$file" ] && [ "qa/.local/$file" -nt "$out/begin" ]; then cp "qa/.local/$file" "$out/"; fi
+    done
+    QA_RESULTS="$out" "$run_dir/qa" features >"$out/$step.log" 2>&1 || code=$?
+   else
+    "$run_dir/qa" "$step" >"$out/$step.log" 2>&1 || code=$?
+   fi
+   echo "$step,$code" | tee -a "$out/results.csv"
+   if [ "$code" != 0 ]; then failed=1; fi
+  done
+  echo "Feature coverage: $out/features.html"
+  echo "$out/results.csv"
+  exit "$failed";;
+ stop|health|seed|baseline|host|search|system|gem|gem-js|gem-pg|gem-browser|tokens|infra|es|serve|prepare) exec "$run" "$action" "$@";;
+ *) echo 'Use setup, start, health, smoke, record, test-e2e, api, federation, all, stop or a suite in qa/README.md'; exit 2;;
+esac

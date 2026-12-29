@@ -1,0 +1,890 @@
+#!/usr/bin/env python3
+import os, sys, subprocess as sp, secrets, time, shutil, socket, json, signal
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[2]
+os.chdir(root)
+os.umask(0o077)
+d = root / "qa/.local"
+d.mkdir(exist_ok=True)
+node = (
+    Path.home()
+    / ".nvm/versions/node"
+    / ("v" + (root / ".nvmrc").read_text().strip() + ".0/bin")
+)
+base = {
+    k: os.environ[k]
+    for k in ("HOME", "PATH", "USER", "LANG", "TMPDIR", "RBENV_ROOT", "SHELL")
+    if k in os.environ
+}
+base.update(
+    PATH=str(node) + ":" + base["PATH"],
+    YARN_IGNORE_PATH="1",
+    COREPACK_ENABLE_PROJECT_SPEC="1",
+    BUNDLE_FROZEN="true",
+    RAILS_MAX_THREADS="4",
+    BIND="127.0.0.1",
+    WEB_CONCURRENCY="0",
+    REMOTE_DEV="1",
+)
+
+
+def secret(key):
+    p = d / key
+    if not p.exists():
+        p.write_text(secrets.token_hex(32))
+    return p.read_text().strip()
+
+
+pw = secret("pg-password")
+
+
+def run(*args, env=base, cwd=root, **kw):
+    return sp.run(args, env=env, cwd=cwd, check=True, **kw)
+
+
+def capture(*args, **kw):
+    return run(*args, stdout=sp.PIPE, text=True, **kw).stdout.strip()
+
+
+def live(n):
+    p = d / (n + ".pid")
+    if p.exists():
+        pid = int(p.read_text())
+        try:
+            os.kill(pid, 0)
+            # A stale PID can be reused after the machine restarts.
+            if sp.run(
+                ["lsof", "-a", "-p", str(pid), str(d / (n + ".log"))], stdout=sp.DEVNULL
+            ).returncode:
+                return None
+            return pid
+        except ProcessLookupError:
+            pass
+
+
+def start(n, port, *args, env=base, cwd=root):
+    if live(n):
+        return
+    if port:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", port))
+    with (d / (n + ".log")).open("ab") as log:
+        p = sp.Popen(
+            args,
+            env=env,
+            cwd=cwd,
+            stdout=log,
+            stderr=sp.STDOUT,
+            stdin=sp.DEVNULL,
+            start_new_session=True,
+        )
+    (d / (n + ".pid")).write_text(str(p.pid))
+    print(n, "starting", flush=True)
+    if port:
+        for _ in range(100):
+            if p.poll() is not None:
+                break
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                return
+            except OSError:
+                time.sleep(0.5)
+        raise SystemExit("Check " + n + ".log")
+
+
+def infra():
+    pg = d / "postgres"
+    if not (pg / "PG_VERSION").exists():
+        run(
+            "initdb",
+            "-D",
+            pg,
+            "-U",
+            "qa",
+            "--auth-host=scram-sha-256",
+            "--auth-local=trust",
+            "--pwfile=" + str(d / "pg-password"),
+            "--locale=C",
+            "-E",
+            "UTF8",
+        )
+    start(
+        "postgres",
+        55477,
+        "postgres",
+        "-D",
+        pg,
+        "-p",
+        "55477",
+        "-h",
+        "127.0.0.1",
+        "-k",
+        "",
+        "-c",
+        "shared_buffers=48MB",
+    )
+    for i in range(5):
+        port = 16477 + i
+        start(
+            "redis" + str(i),
+            port,
+            "redis-server",
+            "--bind",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--dir",
+            d,
+            "--dbfilename",
+            "cache%d.rdb" % i,
+            "--save",
+            "60 1" if i in (0, 1, 4) else "",
+        )
+
+
+def es():
+    conf = d / "esconf"
+    conf.mkdir(exist_ok=True)
+    (conf / "jvm.options.d").mkdir(exist_ok=True)
+    for name in ["jvm.options.default", "log4j2.properties.default"]:
+        shutil.copy(
+            Path("/opt/homebrew/etc/elasticsearch") / name,
+            conf / name.split(".default")[0],
+        )
+    (conf / "elasticsearch.yml").write_text(
+        "network.host: 127.0.0.1\nhttp.port: 19200\ntransport.port: 19300\ndiscovery.type: single-node\nxpack.security.enabled: false\ningest.geoip.downloader.enabled: false\nxpack.ml.enabled: false\npath.data: "
+        + str(d / "esdata")
+        + "\npath.logs: "
+        + str(d / "eslogs")
+        + "\n"
+    )
+    start(
+        "elastic",
+        19200,
+        "elasticsearch",
+        env=dict(
+            base,
+            ES_PATH_CONF=str(conf),
+            ES_JAVA_HOME="/opt/homebrew/opt/openjdk@21",
+            ES_JAVA_OPTS="-Xms256m -Xmx384m -XX:ActiveProcessorCount=2",
+        ),
+    )
+
+
+def environ(i):
+    db = ["nm477", "nmpeer", "nmhost_test", "nmgem_test", "nme2e"][i]
+    url = f"postgresql://qa:{pw}@127.0.0.1:55477/{db}"
+    red = f"redis://127.0.0.1:{16477 + i}/1"
+    return dict(
+        base,
+        LOCAL_DOMAIN="localhost:3000",
+        LOCAL_HTTPS="false",
+        PGHOST="127.0.0.1",
+        PGPORT="55477",
+        PGUSER="qa",
+        PGPASSWORD=pw,
+        DB_HOST="127.0.0.1",
+        DB_PORT="55477",
+        DB_USER="qa",
+        DB_PASS=pw,
+        DB_NAME=db.removesuffix("_test"),
+        DATABASE_URL=url,
+        REPLICA_DATABASE_URL=url,
+        NM_TEST_DATABASE_URL=url,
+        NM_TEST_REDIS_URL=red,
+        REDIS_URL=red,
+        CACHE_REDIS_URL=red,
+        SIDEKIQ_REDIS_URL=red,
+        REDIS_PORT=str(16477 + i),
+        ES_HOST="127.0.0.1",
+        ES_PORT="19200",
+        ES_PREFIX=db,
+        ES_ENABLED="false",
+        RAILS_ENV="test" if i in (2, 3) else "development",
+    )
+
+
+def database(i):
+    e = environ(i)
+    db = e["DATABASE_URL"].split("/")[-1]
+    if (
+        capture(
+            "psql",
+            "-d",
+            "postgres",
+            "-Atc",
+            f"select 1 from pg_database where datname='{db}'",
+            env=e,
+        )
+        != "1"
+    ):
+        run("createdb", db, env=e)
+    return e
+
+
+def gemdir():
+    g = Path(capture("bundle", "info", "newsmast_mastodon", "--path"))
+    rev = capture("git", "-C", g, "rev-parse", "HEAD")
+    assert "revision: " + rev in (root / "Gemfile.lock").read_text()
+    dest = d / ("gem-" + rev[:12])
+    if not dest.exists():
+        run("git", "clone", "-q", g, dest)
+    if capture("git", "-C", dest, "rev-parse", "HEAD") != rev:
+        raise SystemExit("Gem test copy is out of date")
+    # Adapt only specs in our private clone. Never change Bundler's checkout.
+    patch = root / "qa/patches/channel-fixtures.patch"
+    if sp.run(["git", "apply", "--reverse", "--check", patch], cwd=dest,
+              stderr=sp.DEVNULL).returncode:
+        run("git", "apply", "--check", patch, cwd=dest)
+        run("git", "apply", patch, cwd=dest)
+    return dest
+
+
+def test_defaults(e):
+    # Core request and mailer specs require HTTPS. Capybara's own
+    # streaming and JS server uses plain HTTP on localhost instead.
+    e.update(LOCAL_HTTPS="true", LOCAL_DOMAIN="loopsider.example.org")
+    # Redis reads the isolated port directly. Explicit URL overrides hide
+    # sentinel settings from the configuration specs.
+    for key in [
+        "REDIS_URL",
+        "CACHE_REDIS_URL",
+        "SIDEKIQ_REDIS_URL",
+        "REPLICA_DATABASE_URL",
+    ]:
+        e.pop(key, None)
+    os.umask(0o022)  # suspension specs verify a mode transition from 0644 to 0600
+
+
+def host(*args):
+    e = database(2)
+    test_defaults(e)
+    e["TEST_ENV_NUMBER"] = ""
+    run("bundle", "exec", "rails", "db:prepare", env=e)
+    run(
+        "bundle",
+        "exec",
+        "rspec",
+        "--require",
+        root / "qa/scripts/redis_spec_env.rb",
+        *args,
+        env=e,
+    )
+
+
+# dev
+def site(i):
+    assert i in (0, 1, 4)
+    w = d / ("site" + str(i))
+    e = database(i)
+    port = 3100 + i
+    auth = d / ("auth" + str(i))
+    auth.mkdir(exist_ok=True)
+    for (
+        name
+    ) in "owner admin moderator alice bob charlie channel_test restricted_user".split():
+        secret(auth / name)
+    for k in (
+        "SECRET_KEY_BASE",
+        "ACTIVE_RECORD_ENCRYPTION_DETERMINISTIC_KEY",
+        "ACTIVE_RECORD_ENCRYPTION_KEY_DERIVATION_SALT",
+        "ACTIVE_RECORD_ENCRYPTION_PRIMARY_KEY",
+    ):
+        e[k] = secret(auth / k)
+    e.update(
+        QA_SITE=str(i),
+        QA_PASSWORDS=str(auth),
+        LOCAL_DOMAIN=f"127.0.0.1:{port}",
+        WEB_DOMAIN=f"127.0.0.1:{port}",
+        LOCAL_HTTPS="true",
+        PORT=str(port),
+        ALLOWED_PRIVATE_ADDRESSES="127.0.0.1/32",
+        SSL_CERT_FILE=str(d / "tls.crt"),
+        STREAMING_API_BASE_URL=f"wss://127.0.0.1:{4100 + i}",
+        ES_ENABLED="true",
+        RAILS_LOG_LEVEL="warn",
+        PIDFILE=str(w / "tmp/puma.pid"),
+    )
+    return w, e
+
+
+def prepare(i):
+    w, e = site(i)
+    if (
+        not (d / "tls.crt").exists()
+        or sp.run(
+            ["openssl", "x509", "-in", d / "tls.crt", "-noout", "-checkend", "86400"],
+            stdout=sp.DEVNULL,
+        ).returncode
+    ):
+        run(
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "365",
+            "-subj",
+            "/CN=127.0.0.1",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1,DNS:localhost",
+            "-keyout",
+            d / "tls.key",
+            "-out",
+            d / "tls.crt",
+        )
+    w.mkdir(exist_ok=True)
+    files = sp.check_output(["git", "ls-files", "-z", "--", ".", ":!qa", ":!.env*"])
+    run("rsync", "-a", "--from0", "--files-from=-", "./", str(w) + "/", input=files)
+    for name in ("node_modules", "public/packs"):
+        if not (w / name).exists():
+            (w / name).symlink_to(root / name)
+    (w / "tmp").mkdir(exist_ok=True)
+    (w / "tmp/caching-dev.txt").touch()
+    conf = w / "config/vite.yml"
+    content = conf.read_text()
+    conf.write_text(
+        content[: content.index("development:")]
+        + "development:\n"
+        + content.split("production:\n")[-1]
+        + content[content.index("test:") :]
+    )
+    (w / "config/initializers/zz_qa.rb").write_text(
+        "Rails.logger.level = Logger::WARN\n"
+    )
+    (w / "db/seeds/04_admin.rb").write_text(
+        "# QA accounts are provisioned separately\n"
+    )
+    run("bundle", "exec", "rails", "newsmast_mastodon:install", cwd=w, env=e)
+    run("bundle", "exec", "rails", "db:prepare", cwd=w, env=e)
+    run("bundle", "exec", "rails", "runner", root / "qa/scripts/seed.rb", cwd=w, env=e)
+    run("bundle", "exec", "bin/tootctl", "search", "deploy", cwd=w, env=e)
+
+
+def serve(i):
+    w, e = site(i)
+    port = 3100 + i
+    start(
+        "web" + str(i),
+        port,
+        "bundle",
+        "exec",
+        "puma",
+        "-C",
+        "-",
+        "-t",
+        "2:4",
+        "-b",
+        f"ssl://127.0.0.1:{port}?key={d}/tls.key&cert={d}/tls.crt",
+        env=e,
+        cwd=w,
+    )
+    start(
+        "jobs" + str(i),
+        None,
+        "bundle",
+        "exec",
+        "sidekiq",
+        "-c",
+        "3",
+        "-C",
+        "config/sidekiq.yml",
+        env=e,
+        cwd=w,
+    )
+    start(
+        "stream" + str(i),
+        4200 + i,
+        "node",
+        "streaming/index.js",
+        env=dict(e, PORT=str(4200 + i), STREAMING_CLUSTER_NUM="1"),
+        cwd=w,
+    )
+    start(
+        "socket" + str(i),
+        4100 + i,
+        "node",
+        root / "qa/scripts/socket.cjs",
+        str(i),
+        env=e,
+        cwd=w,
+    )
+
+
+cmd, *args = sys.argv[1:]
+results = Path(os.environ.get("QA_RESULTS", d)).resolve()
+if not results.is_relative_to(d.resolve()):
+    raise SystemExit("QA results must stay in qa/.local")
+if __name__ == "<run_path>":
+    pass
+elif cmd == "infra":
+    infra()
+elif cmd == "es":
+    es()
+elif cmd == "host":
+    host(*args)
+elif cmd == "gemdir":
+    print(gemdir())
+elif cmd == "gem":
+    g = gemdir()
+    e = database(3)
+    if not (g / "Gemfile.lock").exists():
+        run("bundle", "install", cwd=g, env=dict(e, BUNDLE_FROZEN="false"))
+    run(
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "--test-reporter-destination=" + str(results / "gem-node.tap"),
+        "spec/javascript/compose_character_limit.test.cjs",
+        cwd=g,
+        env=e,
+    )
+    e = {
+        k: v
+        for k, v in e.items()
+        if not k.startswith(("PG", "DB_", "DATABASE", "REPLICA", "BUNDLE_FROZEN"))
+    }
+    run(
+        "bundle",
+        "exec",
+        "rspec",
+        "--format",
+        "json",
+        "--out",
+        results / "gem.json",
+        *args,
+        env=e,
+        cwd=g,
+    )
+elif cmd == "prepare":
+    prepare(int(args[0]))
+elif cmd == "serve":
+    serve(int(args[0]))
+elif cmd in ("tokens", "runner"):
+    for i in [0, 1, 4] if cmd == "tokens" else [int(args[0])]:
+        w, e = site(i)
+        run(
+            "bundle",
+            "exec",
+            "rails",
+            "runner",
+            root / "qa/scripts/tokens.rb" if cmd == "tokens" else args[1],
+            cwd=w,
+            env=e,
+        )
+elif cmd == "gem-pg":
+    g = gemdir()
+    e = database(3)
+    run(
+        "bundle",
+        "exec",
+        "rails",
+        "runner",
+        "script/ci/bootstrap_postgres_subset.rb",
+        cwd=g,
+        env=e,
+    )
+    run(
+        "bundle",
+        "exec",
+        "rspec",
+        "--format", "progress", "--format", "json", "--out", d / "gem-pg.json",
+        *[
+            "spec/models/newsmast_mastodon/" + n + "_spec.rb"
+            for n in [
+                "server_setting",
+                "wait_list",
+                "patchwork_setting",
+                "notification_token",
+                "community",
+            ]
+        ],
+        "spec/lib/newsmast_mastodon/schema_load_migrations_spec.rb",
+        env=e,
+        cwd=g,
+    )
+elif cmd in ("gem-host", "gem-schema-control"):
+    g = gemdir()
+    e = database(3)
+    e.update(
+        DB_NAME="nmgemhost",
+        DATABASE_URL=e["DATABASE_URL"].replace("nmgem_test", "nmgemhost_test"),
+    )
+    e["REPLICA_DATABASE_URL"] = e["DATABASE_URL"]
+    if (
+        capture(
+            "psql",
+            "-d",
+            "postgres",
+            "-Atc",
+            "select 1 from pg_database where datname='nmgemhost_test'",
+            env=e,
+        )
+        != "1"
+    ):
+        run("createdb", "nmgemhost_test", env=e)
+    run("bundle", "exec", "rails", "db:prepare", env=e)
+    if cmd == "gem-schema-control":
+        # Compare the fork with the upstream assumption that the Dashboard
+        # tables are absent. Move tables only in a fresh synthetic DB clone.
+        name = "nmcontrol_" + secrets.token_hex(5) + "_test"
+        run("createdb", "--template=nmgemhost_test", name, env=e)
+        tables = [
+            "patchwork_communities",
+            "patchwork_communities_admins",
+            "patchwork_content_types",
+            "patchwork_community_post_types",
+            "patchwork_communities_filter_keywords",
+        ]
+        sql = "".join(
+            "ALTER TABLE IF EXISTS public." + t + " RENAME TO hidden_" + t + ";"
+            for t in tables
+        )
+        run("psql", "-v", "ON_ERROR_STOP=1", "-d", name, "-c", sql, env=e)
+        e.update(
+            DB_NAME=name.removesuffix("_test"),
+            DATABASE_URL=e["DATABASE_URL"].replace("nmgemhost_test", name),
+        )
+        e["REPLICA_DATABASE_URL"] = e["DATABASE_URL"]
+    e.update(
+        BUNDLE_GEMFILE=str(root / "Gemfile"),
+        MASTODON_ROOT=str(root),
+        NEWSMAST_STRICT_HOST_BOOT="1",
+    )
+    e.pop("BUNDLE_FROZEN")
+    # A separate replica connection cannot see these uncommitted test rows.
+    e.pop("REPLICA_DATABASE_URL")
+    run(
+        "bundle",
+        "exec",
+        "rspec",
+        "--format",
+        "progress",
+        "--format",
+        "json",
+        "--out",
+        results / (cmd + ".json"),
+        *args,
+        cwd=g,
+        env=e,
+    )
+elif cmd == "seed":
+    for i in map(int, args or [0, 1, 4]):
+        w, e = site(i)
+        run(
+            "bundle",
+            "exec",
+            "rails",
+            "runner",
+            root / "qa/scripts/seed.rb",
+            cwd=w,
+            env=e,
+        )
+elif cmd in ("search", "system", "gem-browser"):
+    start(
+        "redis5",
+        16482,
+        "redis-server",
+        "--bind",
+        "127.0.0.1",
+        "--port",
+        "16482",
+        "--dir",
+        d,
+        "--dbfilename",
+        "cache5.rdb",
+        "--save",
+        "",
+    )
+    e = environ(2)
+    url = e["DATABASE_URL"].replace("nmhost_test", "nmextra_test")
+    red = "redis://127.0.0.1:16482/1"
+    e.update(
+        DB_NAME="nmextra",
+        DATABASE_URL=url,
+        REPLICA_DATABASE_URL=url,
+        REDIS_URL=red,
+        CACHE_REDIS_URL=red,
+        SIDEKIQ_REDIS_URL=red,
+        REDIS_PORT="16482",
+        ES_PREFIX="nmextra_test",
+        TEST_ENV_NUMBER="",
+        CI="true",
+    )
+    if (
+        capture(
+            "psql",
+            "-d",
+            "postgres",
+            "-Atc",
+            "select 1 from pg_database where datname='nmextra_test'",
+            env=e,
+        )
+        != "1"
+    ):
+        run("createdb", "nmextra_test", env=e)
+    run("bundle", "exec", "rails", "db:prepare", env=e)
+    if cmd == "search":
+        run(
+            "bundle",
+            "exec",
+            "rspec",
+            "--tag",
+            "search",
+            *args,
+            env=dict(e, ES_ENABLED="true"),
+        )
+    else:
+        paths = (
+            sorted((gemdir() / "spec/browser").glob("*_spec.rb"))
+            if cmd == "gem-browser"
+            else ["spec/system"]
+        )
+        run(
+            "bundle",
+            "exec",
+            "rspec",
+            "--tag",
+            "js",
+            "--tag",
+            "streaming",
+            "--format",
+            "progress",
+            "--format",
+            "json",
+            "--out",
+            results / (cmd + ".json"),
+            *(args or paths),
+            env=e,
+        )
+elif cmd == "stop":
+    targets = [
+        n + str(i)
+        for i in (list(map(int, args)) if args else [4, 1, 0])
+        for n in ["socket", "stream", "web", "jobs"]
+    ]
+    if not args:
+        targets += ["elastic"] + ["redis" + str(i) for i in range(8)] + ["postgres"]
+    for n in targets:
+        pid = live(n)
+        if not pid:
+            continue
+        # Confirm this process still has the original QA log open.
+        if sp.run(
+            ["lsof", "-a", "-p", str(pid), str(d / (n + ".log"))], stdout=sp.DEVNULL
+        ).returncode:
+            raise SystemExit("PID ownership mismatch: " + n)
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(150):
+            if not live(n):
+                break
+            time.sleep(0.2)
+        else:
+            raise SystemExit("Waiting for shutdown: " + n)
+        (d / (n + ".pid")).unlink(missing_ok=True)
+elif cmd == "install":
+    for i in map(int, args or [0, 1, 4]):
+        w, e = site(i)
+        run("bundle", "exec", "rails", "newsmast_mastodon:install", cwd=w, env=e)
+elif cmd == "health":
+    import ssl
+    from urllib.request import build_opener, HTTPSHandler, ProxyHandler
+
+    client = build_opener(
+        ProxyHandler({}),
+        HTTPSHandler(context=ssl.create_default_context(cafile=d / "tls.crt")),
+    )
+    for i in map(int, args or [0, 1]):
+        w, e = site(i)
+        assert capture("psql", "-d", e["DB_NAME"], "-Atc", "SELECT 1", env=e) == "1"
+        assert capture("redis-cli", "-p", str(16477 + i), "ping") == "PONG"
+        assert live("jobs" + str(i)) and live("socket" + str(i))
+        for url in [
+            f"https://127.0.0.1:{3100 + i}/health",
+            f"https://127.0.0.1:{3100 + i}/api/v2/instance",
+            f"https://127.0.0.1:{4100 + i}/api/v1/streaming/health",
+            f"http://127.0.0.1:19200/_cluster/health/{e['DB_NAME']}_*",
+        ]:
+            t = time.monotonic()
+            with client.open(url, timeout=35) as r:
+                if "cluster/health" in url:
+                    state = json.load(r)
+                    assert (
+                        state["status"] in ("green", "yellow")
+                        and state["active_primary_shards"] > 0
+                    )
+                print(
+                    url,
+                    r.status,
+                    round(1000 * (time.monotonic() - t)),
+                    "ms",
+                    flush=True,
+                )
+elif cmd == "migration":
+    mode = args[0]
+    if mode not in ("upgrade", "split", "prepare"):
+        raise SystemExit("Select upgrade, split or prepare")
+    w = d / "migration"
+    w.mkdir(exist_ok=True)
+    files = sp.check_output(
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--",
+            ".",
+            ":!qa",
+            ":!.env",
+            ":!.env.development",
+            ":!.env.production*",
+        ]
+    )
+    run("rsync", "-a", "--from0", "--files-from=-", "./", str(w) + "/", input=files)
+    e = environ(2)
+    name = "nmupgrade_" + secrets.token_hex(5) + "_test"
+    run("createdb", name, env=e)
+    start(
+        "redis7",
+        16484,
+        "redis-server",
+        "--bind",
+        "127.0.0.1",
+        "--port",
+        "16484",
+        "--dir",
+        d,
+        "--dbfilename",
+        "cache7.rdb",
+        "--save",
+        "",
+    )
+    red = "redis://127.0.0.1:16484/1"
+    e.update(
+        DB_NAME=name.removesuffix("_test"),
+        DATABASE_URL=e["DATABASE_URL"].replace("nmhost_test", name),
+        REDIS_PORT="16484",
+        REDIS_URL=red,
+        CACHE_REDIS_URL=red,
+        SIDEKIQ_REDIS_URL=red,
+    )
+    e.pop("REPLICA_DATABASE_URL")
+
+    def rails(*tasks, split=False):
+        run(
+            "bundle",
+            "exec",
+            "rails",
+            *tasks,
+            cwd=w,
+            env=dict(e, SKIP_POST_DEPLOYMENT_MIGRATIONS="true") if split else e,
+        )
+
+    if mode == "prepare":
+        rails("db:prepare", split=True)
+        rails("db:migrate")
+    else:
+        rails("tests:migrations:prepare_database", split=mode == "split")
+        if mode == "split":
+            rails("db:migrate", "VERSION=20241007071624")
+            rails("db:migrate", split=True)
+        rails("db:migrate")
+        rails("tests:migrations:check_database")
+    print("PASS migration", mode)
+elif cmd == "baseline":
+    ref = capture("git", "rev-parse", "origin/loopsider-4.7.7")
+    w = d / ("base-" + ref[:10])
+    if not w.exists():
+        w.mkdir()
+        with sp.Popen(["git", "archive", ref], stdout=sp.PIPE) as archive:
+            run("tar", "xf", "-", cwd=w, stdin=archive.stdout)
+            assert archive.wait() == 0
+        (w / "node_modules").symlink_to(root / "node_modules")
+        (w / "public/packs").symlink_to(root / "public/packs")
+    e = environ(2)
+    start(
+        "redis6",
+        16483,
+        "redis-server",
+        "--bind",
+        "127.0.0.1",
+        "--port",
+        "16483",
+        "--dir",
+        d,
+        "--dbfilename",
+        "cache6.rdb",
+        "--save",
+        "",
+    )
+    url = e["DATABASE_URL"].replace("nmhost_test", "nmbase_test")
+    red = "redis://127.0.0.1:16483/1"
+    e.update(
+        DB_NAME="nmbase",
+        DATABASE_URL=url,
+        REPLICA_DATABASE_URL=url,
+        REDIS_URL=red,
+        CACHE_REDIS_URL=red,
+        SIDEKIQ_REDIS_URL=red,
+        REDIS_PORT="16483",
+        ES_PREFIX="nmbase_test",
+        TEST_ENV_NUMBER="",
+    )
+    if (
+        capture(
+            "psql",
+            "-d",
+            "postgres",
+            "-Atc",
+            "select 1 from pg_database where datname='nmbase_test'",
+            env=e,
+        )
+        != "1"
+    ):
+        run("createdb", "nmbase_test", env=e)
+    test_defaults(e)
+    run(
+        "bundle",
+        "lock",
+        "--local",
+        "--add-platform",
+        capture("ruby", "-e", "puts Gem::Platform.local"),
+        env=dict(e, BUNDLE_FROZEN="false"),
+        cwd=w,
+    )
+    run("bundle", "exec", "rails", "db:prepare", env=e, cwd=w)
+    run(
+        "bundle",
+        "exec",
+        "rspec",
+        "--require",
+        root / "qa/scripts/redis_spec_env.rb",
+        *args,
+        env=e,
+        cwd=w,
+    )
+elif cmd == "gem-js":
+    test = "app/javascript/mastodon/features/compose/components/__tests__/newsmast_local_only-test.jsx"
+    target = root / test
+    target.parent.mkdir(exist_ok=True, parents=True)
+    with target.open("xb") as out:
+        out.write(
+            (
+                gemdir() / "spec/javascript/host/newsmast_local_only-test.jsx"
+            ).read_bytes()
+        )
+    try:
+        run(
+            root / "node_modules/.bin/vitest",
+            "run",
+            "--project=legacy-tests",
+            "--reporter=json",
+            "--outputFile=" + str(d / "gem-vitest.json"),
+            test,
+        )
+    finally:
+        target.unlink()
+else:
+    raise SystemExit("Unknown QA step")

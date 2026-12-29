@@ -199,6 +199,7 @@ export default tseslint.config([
         {
           devDependencies: [
             'eslint.config.mjs',
+            'qa/playwright/*.ts',
             'app/javascript/mastodon/performance.js',
             'app/javascript/testing/**/*',
             'app/javascript/**/__tests__/**',

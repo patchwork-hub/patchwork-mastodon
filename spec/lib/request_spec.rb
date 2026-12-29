@@ -18,7 +18,17 @@ RSpec.describe Request do
     end
 
     it 'returns the host header' do
-      expect(subject.headers['Host']).to be_present
+      expect(subject.headers['Host']).to eq('example.com')
+    end
+
+    it 'includes a non-default port without URL credentials' do
+      request = described_class.new(:get, 'https://user@example.com:3101/users/alice/collections/featured')
+
+      expect(request.headers['Host']).to eq('example.com:3101')
+    end
+
+    it 'omits the default HTTPS port' do
+      expect(described_class.new(:get, 'https://example.com:443').headers['Host']).to eq('example.com')
     end
 
     it 'does not return virtual request-target header' do
