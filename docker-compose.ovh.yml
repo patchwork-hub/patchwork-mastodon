@@ -45,7 +45,7 @@ services:
     working_dir: /opt/mastodon
     volumes:
       - mastodon_uploads:/opt/mastodon/public/system
-      - /home/ubuntu/deployment/credential/firebase/firebase.json:/opt/mastodon/config/loopspider-dummy-firebase-adminsdk-fbsvc-0000000000.json:ro
+      - /home/ubuntu/deployment/credential/firebase/firebase.json:/opt/mastodon/config/loopsider-3471d-firebase-adminsdk-fbsvc-821f066350.json:ro
     ulimits:
       nofile:
         soft: 1024
@@ -117,7 +117,7 @@ services:
     working_dir: /opt/mastodon
     volumes:
       - mastodon_uploads:/opt/mastodon/public/system
-      - /home/ubuntu/deployment/credential/firebase/firebase.json:/opt/mastodon/config/loopspider-dummy-firebase-adminsdk-fbsvc-0000000000.json:ro
+      - /home/ubuntu/deployment/credential/firebase/firebase.json:/opt/mastodon/config/loopsider-3471d-firebase-adminsdk-fbsvc-821f066350.json:ro
     ulimits:
       nofile:
         soft: 1024
