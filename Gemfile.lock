@@ -8,7 +8,7 @@ GIT
       jwt (~> 2.0)
 
 GIT
-  remote: https://github.com/patchwork-hub/newsmast_mastodon
+  remote: https://github.com/patchwork-hub/newsmast_mastodon.git
   revision: a6b78305c67c2f908285c4ce2aa75cd0ca6ba204
   branch: mastodon-4.7.7
   specs:
@@ -262,6 +262,7 @@ GEM
     fastimage (2.4.1)
     ffi (1.17.4)
     ffi (1.17.4-arm64-darwin)
+    ffi (1.17.4-x86_64-linux-gnu)
     ffi-compiler (1.4.2)
       ffi (>= 1.15.5)
       rake
@@ -292,7 +293,7 @@ GEM
       raabro (~> 1.4)
     globalid (1.4.0)
       activesupport (>= 6.1)
-    google-cloud-env (2.4.1)
+    google-cloud-env (2.4.3)
       base64 (~> 0.2)
       faraday (>= 1.0, < 3.a)
     google-logging-utils (0.2.2)
@@ -302,9 +303,12 @@ GEM
     google-protobuf (4.35.1-arm64-darwin)
       bigdecimal
       rake (~> 13.3)
+    google-protobuf (4.35.1-x86_64-linux-gnu)
+      bigdecimal
+      rake (~> 13.3)
     googleapis-common-protos-types (1.23.0)
       google-protobuf (~> 4.26)
-    googleauth (1.17.9)
+    googleauth (1.18.0)
       faraday (>= 1.0, < 3.a)
       google-cloud-env (~> 2.2)
       google-logging-utils (~> 0.1)
@@ -505,6 +509,8 @@ GEM
     nio4r (2.7.5)
     nokogiri (1.19.7-arm64-darwin)
       racc (~> 1.4)
+    nokogiri (1.19.7-x86_64-linux-gnu)
+      racc (~> 1.4)
     omniauth (2.4.2)
       hashie (>= 3.5.2)
       logger
@@ -629,6 +635,7 @@ GEM
       tty-color (~> 0.5)
     pg (1.6.3)
     pg (1.6.3-arm64-darwin)
+    pg (1.6.3-x86_64-linux)
     pghero (4.1.0)
       activerecord (>= 7.2)
     playwright-ruby-client (1.62.0)
@@ -869,10 +876,10 @@ GEM
       concurrent-ruby (~> 1.0, >= 1.0.5)
       sidekiq (>= 7.0.0, < 9.0.0)
       thor (>= 1.0, < 3.0)
-    signet (0.22.2)
+    signet (0.22.6)
       addressable (~> 2.8)
       faraday (>= 0.17.5, < 3.a)
-      jwt (>= 1.5, < 4.0)
+      jwt (>= 2.2.2, < 4.0)
     simple-navigation (4.5.0)
       activesupport (>= 6.1.0)
       json
@@ -972,6 +979,8 @@ GEM
 
 PLATFORMS
   arm64-darwin-25
+  arm64-darwin-27
+  x86_64-linux
 
 DEPENDENCIES
   active_model_serializers (~> 0.10)
