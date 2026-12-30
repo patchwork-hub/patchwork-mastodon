@@ -9,7 +9,7 @@ GIT
 
 GIT
   remote: https://github.com/patchwork-hub/newsmast_mastodon.git
-  revision: 48ff24f862c56bb108adb054a8325cb4da0577f9
+  revision: a6b78305c67c2f908285c4ce2aa75cd0ca6ba204
   branch: mastodon-4.7.7
   specs:
     newsmast_mastodon (4.7.7.1)
