@@ -1,11 +1,10 @@
 run-name: Build and push Newsmast OVH Harbor images by @${{ github.actor }}
 
-# This branch is also deployed to AWS ECS by newsmast-production.yml on every push,
-# so cancel that run manually until the AWS side is retired.
+# Creating the release branch must not publish images or deploy to OVH.
 on:
   push:
     branches:
-      - newsmast-4.7.7-production
+      - newsmast-4.7.10-production
   workflow_dispatch:
 
 # Store the Newsmast robot account's secret in the NEWSMAST_HARBOR_PASSWORD
@@ -28,6 +27,7 @@ concurrency:
 
 jobs:
   build-web:
+    if: github.ref == 'refs/heads/newsmast-4.7.10-production' && (github.event_name == 'workflow_dispatch' || github.event.created == false)
     name: Build and push web image
     runs-on: ubuntu-latest
     steps:
@@ -71,6 +71,7 @@ jobs:
           mv /tmp/.buildx-cache-web-new /tmp/.buildx-cache-web
 
   build-streaming:
+    if: github.ref == 'refs/heads/newsmast-4.7.10-production' && (github.event_name == 'workflow_dispatch' || github.event.created == false)
     name: Build and push streaming image
     runs-on: ubuntu-latest
     steps:
